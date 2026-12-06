@@ -1,7 +1,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { Resend } from 'resend';
+import nodemailer from 'nodemailer';
 import { randomUUID } from 'crypto';
 import {
   hashReceiptToken,
@@ -195,20 +195,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
-     
-    // Notify the administrator about the new receipt.
-    const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL;
-    const resendKey = process.env.RESEND_API_KEY;
-    const from = process.env.EMAIL_FROM;
+    // Notify the administrator using Gmail.
+    const gmailUser = process.env.GMAIL_USER;
+    const gmailAppPassword = process.env.GMAIL_APP_PASSWORD;
+    const adminEmail =
+      process.env.ADMIN_NOTIFICATION_EMAIL || 'kirgatdet860@gmail.com';
 
-    if (adminEmail && resendKey && from) {
+    if (gmailUser && gmailAppPassword) {
       try {
-        const resend = new Resend(resendKey);
+        const transporter = nodemailer.createTransport({
+          service: 'gmail',
+          auth: {
+            user: gmailUser,
+            pass: gmailAppPassword,
+          },
+        });
 
         const adminUrl = `${request.nextUrl.origin}/admin`;
 
-        const { error: emailError } = await resend.emails.send({
-          from,
+        await transporter.sendMail({
+          from: `"Thok Nath Learning" <${gmailUser}>`,
           to: adminEmail,
           subject: 'New Payment Receipt Submitted',
           html: `
@@ -237,20 +243,17 @@ export async function POST(request: NextRequest) {
           `,
         });
 
-        if (emailError) {
-          console.error('Admin notification email error:', emailError);
-        }
+        console.log('Admin receipt notification sent successfully.');
       } catch (emailError) {
-        console.error('Admin notification failed:', emailError);
+        console.error('Gmail admin notification failed:', emailError);
       }
     } else {
-      console.error('Admin notification email configuration is missing.');
+      console.error('Gmail notification configuration is missing.');
     }
 
     return NextResponse.json({
       message: 'Your payment receipt has been submitted successfully. The administrator will review it.',
     });
-
 
   } catch (error) {
     console.error('Receipt upload error:', error);
@@ -261,6 +264,7 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, char => ({
     '&': '&amp;',
