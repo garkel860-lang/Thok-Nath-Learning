@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createClient } from '@supabase/supabase-js';
-import { Resend } from 'resend';
+import nodemailer from 'nodemailer';
 
 import {
   ADMIN_COOKIE,
@@ -114,51 +114,63 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    
     // Send approval email only when status changes to paid
     if (status === 'paid' && student.payment_status !== 'paid') {
-      const resendKey = process.env.RESEND_API_KEY;
-      const from = process.env.EMAIL_FROM;
+      const gmailUser = process.env.GMAIL_USER;
+      const gmailAppPassword = process.env.GMAIL_APP_PASSWORD;
 
-      if (!resendKey || !from) {
+      if (!gmailUser || !gmailAppPassword) {
+        console.error('Gmail configuration is missing.');
+
         return NextResponse.json({
-          message: 'Payment updated, but email configuration is missing.',
+          message: 'Payment updated, but Gmail configuration is missing.',
           emailSent: false,
         });
       }
 
-      const resend = new Resend(resendKey);
+      try {
+        const transporter = nodemailer.createTransport({
+          service: 'gmail',
+          auth: {
+            user: gmailUser,
+            pass: gmailAppPassword,
+          },
+        });
 
-      const { error: emailError } = await resend.emails.send({
-        from,
-        to: student.email,
-        subject: `Payment approved – ${courseConfig.courseName}`,
-        html: `
-          <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#202820;line-height:1.6">
-            <h2>Hello ${escapeHtml(student.full_name)}!</h2>
-            <p>We are pleased to inform you that your payment has been verified and approved.</p>
-            <p><strong>Course:</strong> ${escapeHtml(student.course_name || courseConfig.courseName)}</p>
-            <p><strong>Payment status:</strong> PAID</p>
-            <p>You are now confirmed as a paid learner of ${escapeHtml(courseConfig.courseName)}.</p>
-            <p>Thank you for joining us!</p>
-            <p>Best regards,<br>${escapeHtml(courseConfig.courseName)} Team</p>
-          </div>
-        `,
-      });
+        await transporter.sendMail({
+          from: `"Thok Nath Learning" <${gmailUser}>`,
+          to: student.email,
+          subject: `Payment approved – ${courseConfig.courseName}`,
+          html: `
+            <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#202820;line-height:1.6">
+              <h2>Hello ${escapeHtml(student.full_name || 'Student')}!</h2>
+              <p>We are pleased to inform you that your payment has been verified and approved.</p>
+              <p><strong>Course:</strong> ${escapeHtml(student.course_name || courseConfig.courseName)}</p>
+              <p><strong>Payment status:</strong> PAID</p>
+              <p>You are now confirmed as a paid learner of ${escapeHtml(courseConfig.courseName)}.</p>
+              <p>Thank you for joining us!</p>
+              <p>Best regards,<br>${escapeHtml(courseConfig.courseName)} Team</p>
+            </div>
+          `,
+        });
 
-      if (emailError) {
-        console.error('Payment approval email error:', emailError);
+        console.log('Payment approval email sent successfully.');
+
+        return NextResponse.json({
+          message: 'Payment approved and email sent successfully.',
+          emailSent: true,
+        });
+      } catch (emailError) {
+        console.error('Gmail payment approval email error:', emailError);
 
         return NextResponse.json({
           message: 'Payment was updated, but the approval email could not be sent.',
           emailSent: false,
         });
       }
-
-      return NextResponse.json({
-        message: 'Payment approved and email sent successfully.',
-        emailSent: true,
-      });
     }
+
 
     return NextResponse.json({
       message: 'Payment status updated successfully.',

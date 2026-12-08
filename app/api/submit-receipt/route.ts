@@ -195,13 +195,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Notify the administrator using Gmail.
+     
+    
+    // Notify the administrator about the new receipt.
+    const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL;
     const gmailUser = process.env.GMAIL_USER;
     const gmailAppPassword = process.env.GMAIL_APP_PASSWORD;
-    const adminEmail =
-      process.env.ADMIN_NOTIFICATION_EMAIL || 'kirgatdet860@gmail.com';
 
-    if (gmailUser && gmailAppPassword) {
+    if (adminEmail && gmailUser && gmailAppPassword) {
       try {
         const transporter = nodemailer.createTransport({
           service: 'gmail',
@@ -251,9 +252,11 @@ export async function POST(request: NextRequest) {
       console.error('Gmail notification configuration is missing.');
     }
 
+
     return NextResponse.json({
       message: 'Your payment receipt has been submitted successfully. The administrator will review it.',
     });
+
 
   } catch (error) {
     console.error('Receipt upload error:', error);
@@ -264,7 +267,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
-
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, char => ({
     '&': '&amp;',

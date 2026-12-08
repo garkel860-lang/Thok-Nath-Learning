@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createClient } from '@supabase/supabase-js';
-import { Resend } from 'resend';
+import nodemailer from 'nodemailer';
 
 import {
   ADMIN_COOKIE,
@@ -67,10 +67,10 @@ export async function POST(request: NextRequest) {
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    const resendKey = process.env.RESEND_API_KEY;
-    const from = process.env.EMAIL_FROM;
+    const gmailUser = process.env.GMAIL_USER;
+    const gmailAppPassword = process.env.GMAIL_APP_PASSWORD;
 
-    if (!supabaseUrl || !supabaseKey || !resendKey || !from) {
+   if (!supabaseUrl || !supabaseKey || !gmailUser || !gmailAppPassword) {
       return NextResponse.json(
         { error: 'Required server configuration is missing.' },
         { status: 503 }
@@ -140,41 +140,48 @@ export async function POST(request: NextRequest) {
     const uploadUrl =
       `${request.nextUrl.origin}/submit-receipt?token=${encodeURIComponent(receiptToken)}`;
 
+    
     // Send the new upload link to the student.
-    const resend = new Resend(resendKey);
-
-    const { error: emailError } = await resend.emails.send({
-      from,
-      to: student.email,
-      subject: `New payment receipt upload link – ${courseConfig.courseName}`,
-      html: `
-        <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#202820;line-height:1.6">
-          <h2>Hello ${escapeHtml(student.full_name || 'Student')}!</h2>
-
-          <p>Your administrator has issued a new payment receipt upload link.</p>
-
-          <p><strong>Course:</strong> ${escapeHtml(student.course_name || courseConfig.courseName)}</p>
-
-          <p>Please use the link below to upload your payment screenshot or PDF receipt.</p>
-
-          <p>
-            <a href="${escapeHtml(uploadUrl)}"
-               style="display:inline-block;padding:12px 20px;background:#17633f;color:white;text-decoration:none;border-radius:6px">
-              Upload your payment receipt
-            </a>
-          </p>
-
-          <p>This private upload link expires after 7 days and can only be used once.</p>
-
-          <p>If you have already made your payment, please upload your payment confirmation.</p>
-
-          <p>Best regards,<br>${escapeHtml(courseConfig.courseName)} Team</p>
-        </div>
-      `,
+    const transporter = nodemailer.createTransport({
+      service: 'gmail',
+      auth: {
+        user: gmailUser,
+        pass: gmailAppPassword,
+      },
     });
 
-    if (emailError) {
-      console.error('Resend receipt link email error:', emailError);
+    try {
+      await transporter.sendMail({
+        from: `"Thok Nath Learning" <${gmailUser}>`,
+        to: student.email,
+        subject: `New payment receipt upload link – ${courseConfig.courseName}`,
+        html: `
+          <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#202820;line-height:1.6">
+            <h2>Hello ${escapeHtml(student.full_name || 'Student')}!</h2>
+
+            <p>Your administrator has issued a new payment receipt upload link.</p>
+
+            <p><strong>Course:</strong> ${escapeHtml(student.course_name || courseConfig.courseName)}</p>
+
+            <p>Please use the link below to upload your payment screenshot or PDF receipt.</p>
+
+            <p>
+              <a href="${escapeHtml(uploadUrl)}"
+                 style="display:inline-block;padding:12px 20px;background:#17633f;color:white;text-decoration:none;border-radius:6px">
+                Upload your payment receipt
+              </a>
+            </p>
+
+            <p>This private upload link expires after 7 days and can only be used once.</p>
+
+            <p>If you have already made your payment, please upload your payment confirmation.</p>
+
+            <p>Best regards,<br>${escapeHtml(courseConfig.courseName)} Team</p>
+          </div>
+        `,
+      });
+    } catch (emailError) {
+      console.error('Gmail receipt link email error:', emailError);
 
       // Revoke the new token if the email could not be sent.
       await supabase
@@ -187,11 +194,11 @@ export async function POST(request: NextRequest) {
         .eq('receipt_upload_token_hash', tokenHash);
 
       return NextResponse.json(
-        { error: 'The new upload link was created, but the email could not be sent. Please check your Resend configuration.' },
+        { error: 'The new upload link was created, but the email could not be sent. Please check your Gmail configuration.' },
         { status: 502 }
       );
     }
-
+    
     return NextResponse.json({
       message: `A new receipt upload link has been sent to ${student.email}.`,
     });
